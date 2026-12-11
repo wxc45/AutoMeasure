@@ -379,15 +379,25 @@ export async function scanIv() {
   try {
     const res = await req('/api/iv/scan', { dirs })
     const labels = S.cfg.iv_labels || {}
-    S.ivSeries = (res.series || []).map((s, i) => ({
-      ...s,
-      id: s.file,
-      label: labels[s.file] || defaultIvLabel(s, res.series),
-      visible: true,
-      color: IV_PALETTE[i % IV_PALETTE.length]
-    }))
+    // 同一 pin 的多条曲线共用配色优先级：颜色按「该 pin 内第几个文件夹」分配
+    const perPin = {}
+    S.ivSeries = (res.series || []).map((s) => {
+      const dirLabel = dirLabelOf(s.source_dir)
+      const custom = labels[s.file]
+      perPin[s.pin] = (perPin[s.pin] || 0) + 1
+      return {
+        ...s,
+        id: s.file,
+        dirLabel,
+        label: custom || dirLabel,
+        autoLabel: !custom,
+        visible: true,
+        color: IV_PALETTE[(perPin[s.pin] - 1) % IV_PALETTE.length]
+      }
+    })
     S.ivSkipped = res.skipped || []
-    toast('已读取 IV 数据', `${S.ivSeries.length} 条曲线`, 'ok')
+    const groupCount = new Set(S.ivSeries.map((s) => s.pin || s.name)).size
+    toast('已读取 IV 数据', `${S.ivSeries.length} 条曲线，${groupCount} 个 pin`, 'ok')
   } catch (e) {
     S.ivSeries = []
     toast('读取失败', e.message, 'err', 6000)
@@ -401,21 +411,51 @@ const IV_PALETTE = [
   '#0b7285', '#495057', '#5c940d', '#a61e4d', '#1864ab', '#862e9c'
 ]
 
-function dirName(p) {
+export function dirName(p) {
   const parts = String(p || '').split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] || ''
 }
 
-function defaultIvLabel(s, all) {
-  const same = all.filter((x) => x.pin === s.pin)
-  return same.length > 1 ? `${s.pin || s.name} · ${dirName(s.source_dir)}` : s.pin || s.name
+export function dirLabelOf(dir) {
+  const map = S.cfg.iv_dir_labels || {}
+  return map[dir] || dirName(dir) || '未命名目录'
+}
+
+export function setDirLabel(dir, label) {
+  const all = { ...(S.cfg.iv_dir_labels || {}) }
+  if (label && label.trim()) all[dir] = label.trim()
+  else delete all[dir]
+  saveCfg({ iv_dir_labels: all })
+  const effective = dirLabelOf(dir)
+  S.ivSeries.forEach((s) => {
+    if (s.source_dir === dir) {
+      s.dirLabel = effective
+      if (s.autoLabel) s.label = effective
+    }
+  })
+}
+
+/** 按 pin 分组的曲线集合，供「同 pin 多批次」视图使用 */
+export function ivGroupsOf(series) {
+  const map = new Map()
+  for (const s of series || S.ivSeries) {
+    const key = s.pin || s.name
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(s)
+  }
+  return [...map.entries()]
+    .map(([pin, list]) => ({ pin, series: list }))
+    .sort((a, b) => String(a.pin).localeCompare(String(b.pin), undefined, { numeric: true }))
 }
 
 export function setIvLabel(s, label) {
   s.label = label
+  s.autoLabel = !label.trim()
   const all = { ...(S.cfg.iv_labels || {}) }
-  all[s.file] = label
+  if (label.trim()) all[s.file] = label
+  else delete all[s.file]
   saveCfg({ iv_labels: all })
+  if (!label.trim()) s.label = s.dirLabel
 }
 
 export async function openPath(path) {

@@ -39,6 +39,7 @@ DEFAULTS = {
     "iv_step": 100,
     # IV 曲线分析
     "iv_dirs": [],
+    "iv_dir_labels": {},
     "iv_labels": {},
     # 回填
     "convert_unit": True,       # Ohm -> KΩ，mV -> V

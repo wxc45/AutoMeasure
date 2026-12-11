@@ -3,11 +3,11 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   series: { type: Array, default: () => [] },
+  width: { type: Number, default: 900 },
   height: { type: Number, default: 420 }
 })
 
-const W = 900
-const M = { l: 62, r: 22, t: 16, b: 42 }
+const M = { l: 54, r: 18, t: 14, b: 38 }
 const hover = ref(null)
 
 const visible = computed(() => props.series.filter((s) => s.visible && s.points?.length))
@@ -42,15 +42,15 @@ function niceTicks(min, max, count = 6) {
   return out
 }
 
-const xTicks = computed(() => niceTicks(domain.value.x0, domain.value.x1, 8))
-const yTicks = computed(() => niceTicks(domain.value.y0, domain.value.y1, 6))
+const xTicks = computed(() => niceTicks(domain.value.x0, domain.value.x1, props.width < 700 ? 5 : 8))
+const yTicks = computed(() => niceTicks(domain.value.y0, domain.value.y1, 5))
 
-const innerW = W - M.l - M.r
+const innerW = computed(() => props.width - M.l - M.r)
 const innerH = computed(() => props.height - M.t - M.b)
 
 function sx(v) {
   const d = domain.value
-  return M.l + ((v - d.x0) / (d.x1 - d.x0)) * innerW
+  return M.l + ((v - d.x0) / (d.x1 - d.x0)) * innerW.value
 }
 function sy(v) {
   const d = domain.value
@@ -70,20 +70,22 @@ const showDots = computed(() => visible.value.every((s) => s.points.length <= 60
 
 function onMove(e) {
   const rect = e.currentTarget.getBoundingClientRect()
-  const px = ((e.clientX - rect.left) / rect.width) * W
+  const px = ((e.clientX - rect.left) / rect.width) * props.width
   const d = domain.value
-  const xv = d.x0 + ((px - M.l) / innerW) * (d.x1 - d.x0)
-  if (px < M.l - 4 || px > W - M.r + 4) {
+  if (px < M.l - 4 || px > props.width - M.r + 4) {
     hover.value = null
     return
   }
-  const rows = visible.value.map((s) => {
-    let best = null
-    for (const p of s.points) {
-      if (!best || Math.abs(p[0] - xv) < Math.abs(best[0] - xv)) best = p
-    }
-    return best ? { label: s.label, color: s.color, x: best[0], y: best[1] } : null
-  }).filter(Boolean)
+  const xv = d.x0 + ((px - M.l) / innerW.value) * (d.x1 - d.x0)
+  const rows = visible.value
+    .map((s) => {
+      let best = null
+      for (const p of s.points) {
+        if (!best || Math.abs(p[0] - xv) < Math.abs(best[0] - xv)) best = p
+      }
+      return best ? { label: s.label, color: s.color, x: best[0], y: best[1] } : null
+    })
+    .filter(Boolean)
   if (!rows.length) {
     hover.value = null
     return
@@ -92,7 +94,7 @@ function onMove(e) {
   hover.value = {
     x: sx(anchor.x),
     y: sy(anchor.y),
-    left: (sx(anchor.x) / W) * 100,
+    left: (sx(anchor.x) / props.width) * 100,
     top: (sy(anchor.y) / props.height) * 100,
     rows
   }
@@ -113,34 +115,34 @@ function fmt(v, digits = 3) {
 
 <template>
   <div style="position: relative" @mouseleave="hover = null">
-    <svg :viewBox="`0 0 ${W} ${height}`" width="100%" role="img" @mousemove="onMove">
+    <svg :viewBox="`0 0 ${width} ${height}`" width="100%" role="img" @mousemove="onMove">
       <title>IV 曲线</title>
 
       <g stroke="#eef0f3" stroke-width="1">
-        <line v-for="t in yTicks" :key="'gy' + t" :x1="M.l" :x2="W - M.r" :y1="sy(t)" :y2="sy(t)" />
+        <line v-for="t in yTicks" :key="'gy' + t" :x1="M.l" :x2="width - M.r" :y1="sy(t)" :y2="sy(t)" />
       </g>
       <g stroke="#eef0f3" stroke-width="1" stroke-dasharray="2 3">
         <line v-for="t in xTicks" :key="'gx' + t" :x1="sx(t)" :x2="sx(t)" :y1="M.t" :y2="height - M.b" />
       </g>
 
       <g font-size="11" fill="#8a93a0" font-family="ui-monospace, Menlo, monospace">
-        <text v-for="t in yTicks" :key="'ty' + t" :x="M.l - 10" :y="sy(t) + 4" text-anchor="end">{{ tickFmt(t) }}</text>
-        <text v-for="t in xTicks" :key="'tx' + t" :x="sx(t)" :y="height - M.b + 18" text-anchor="middle">{{ tickFmt(t) }}</text>
+        <text v-for="t in yTicks" :key="'ty' + t" :x="M.l - 8" :y="sy(t) + 4" text-anchor="end">{{ tickFmt(t) }}</text>
+        <text v-for="t in xTicks" :key="'tx' + t" :x="sx(t)" :y="height - M.b + 16" text-anchor="middle">{{ tickFmt(t) }}</text>
       </g>
 
-      <line :x1="M.l" :x2="W - M.r" :y1="height - M.b" :y2="height - M.b" stroke="#d5dae2" stroke-width="1" />
+      <line :x1="M.l" :x2="width - M.r" :y1="height - M.b" :y2="height - M.b" stroke="#d5dae2" stroke-width="1" />
       <line :x1="M.l" :x2="M.l" :y1="M.t" :y2="height - M.b" stroke="#d5dae2" stroke-width="1" />
 
-      <text :x="W / 2" :y="height - 8" text-anchor="middle" font-size="11" fill="#5a6472">Voltage (mV)</text>
-      <text :x="14" :y="height / 2" text-anchor="middle" font-size="11" fill="#5a6472"
-            :transform="`rotate(-90 14 ${height / 2})`">Current (mA)</text>
+      <text :x="M.l + innerW / 2" :y="height - 6" text-anchor="middle" font-size="11" fill="#5a6472">Voltage (mV)</text>
+      <text :x="12" :y="M.t + innerH / 2" text-anchor="middle" font-size="11" fill="#5a6472"
+            :transform="`rotate(-90 12 ${M.t + innerH / 2})`">Current (mA)</text>
 
-      <path v-for="l in lines" :key="l.id" :d="l.d" fill="none" :stroke="l.color" stroke-width="1.8"
+      <path v-for="l in lines" :key="l.id" :d="l.d" fill="none" :stroke="l.color" stroke-width="1.7"
             stroke-linejoin="round" stroke-linecap="round" />
       <template v-if="showDots">
         <g v-for="l in lines" :key="l.id + 'd'">
           <circle v-for="(p, i) in series.find((s) => s.id === l.id).points" :key="i"
-                  :cx="sx(p[0])" :cy="sy(p[1])" r="1.6" :fill="l.color" />
+                  :cx="sx(p[0])" :cy="sy(p[1])" r="1.5" :fill="l.color" />
         </g>
       </template>
 
@@ -153,7 +155,7 @@ function fmt(v, digits = 3) {
 
     <div v-if="hover" class="ivtip"
          :style="{ left: `min(max(${hover.left}%, 90px), calc(100% - 40px))`, top: `${hover.top}%` }">
-      <div class="ivtip-x">V = {{ fmt(hover.rows[0].x) }} mV</div>
+      <div class="ivtip-x">V = {{ tickFmt(hover.rows[0].x) }} mV</div>
       <div v-for="(r, i) in hover.rows" :key="i" class="ivtip-row">
         <span class="sw" :style="{ background: r.color }"></span>
         <span class="nm">{{ r.label }}</span>
@@ -167,7 +169,7 @@ function fmt(v, digits = 3) {
 .ivtip {
   position: absolute;
   transform: translate(-50%, -100%);
-  margin-top: -10px;
+  margin-top: -8px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 8px;
