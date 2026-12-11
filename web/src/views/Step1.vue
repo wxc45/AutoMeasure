@@ -190,7 +190,7 @@ async function next() {
             <input
               class="mono-input"
               :value="S.cfg.base_name"
-              placeholder="如 Spectre_MEM_T"
+              placeholder="如 DUT_MODEL_T"
               @input="up('base_name', $event.target.value)"
             />
           </div>

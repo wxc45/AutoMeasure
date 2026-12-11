@@ -121,7 +121,7 @@ def _parse_table(g, header_row, offset=0):
     if not blocks:
         return None
 
-    # 子表头行（Spectre P1 Golden / P2 / Failing Module ...）
+    # 子表头行（如 P1 Golden / P2 Golden / Failing Module）
     sub_row = None
     for cand in (header_row + 1, header_row + 2):
         if cand > g.max_row:

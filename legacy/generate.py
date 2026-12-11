@@ -280,9 +280,9 @@ def write_csv(output_file, header, all_rows):
 def main():
     # 获取当前文件所在目录路径
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    json_file = os.path.join(script_dir, "GPIO_Spectre_MEM_T.json")   #拼接文件路径
+    json_file = os.path.join(script_dir, "GPIO_Sample.json")   #拼接文件路径
     template_file = os.path.join(script_dir, "Template.csv")
-    output_file = os.path.join(script_dir, "flow_GPIO_Spectre_MEM_T.csv")
+    output_file = os.path.join(script_dir, "flow_GPIO_Sample.csv")
 
     # 读取JSON和模板
     json_data = read_json(json_file)
