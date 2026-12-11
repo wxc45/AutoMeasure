@@ -106,7 +106,7 @@ RESULT_ROWS = [
 ]
 
 
-def make_result(path, extra_unknown=True):
+def make_result(path):
     rows = [["groupName", "id", "name", "args", "times(ms)", "result", "value",
              "lowLimit", "highLimit", "unit", "timeout", "remark"],
             ["StartTime2026/12/01 17:07:28.528"] + [""] * 11,
@@ -114,12 +114,25 @@ def make_result(path, extra_unknown=True):
     for i, (group, name, args, value, unit) in enumerate(RESULT_ROWS, start=1):
         rows.append([group, str(i), name, args, "599.076", "Pass", value, "", "",
                      unit, "60000", ""])
-    if extra_unknown:
-        rows.append(["SMA_DCR", "99", "DCR_UNKNOWN",
-                     "SMA_DCR;Net:NOT_EXIST;Range:1Mohm;Mode:FP", "599", "Pass",
-                     "1000", "", "", "Ohm", "60000", ""])
+    rows.append(["SMA_DCR", "99", "DCR_UNKNOWN",
+                 "SMA_DCR;Net:NOT_EXIST;Range:1Mohm;Mode:FP", "599", "Pass",
+                 "1000", "", "", "Ohm", "60000", ""])
     with open(path, "w", encoding="utf-8", newline="") as f:
         csv.writer(f).writerows(rows)
+    return path
+
+
+IV_VOLTAGES = list(range(-2000, 2001, 100))
+
+
+def make_iv(path, reference_current=12.5):
+    """生成一条 SMA_IVCurve 扫描数据，电压步进 100 mV。"""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["StartTime", "set_voltage", "IVCurve(mA)"])
+        for v in IV_VOLTAGES:
+            i = reference_current * v / 2000.0
+            w.writerow(["2026/12/1 17:09", v, f"{i:.8f}"])
     return path
 
 
@@ -128,7 +141,8 @@ def make_all(directory):
     return {
         "xlsx": make_report(os.path.join(directory, "report.xlsx")),
         "xml": make_xml(os.path.join(directory, "FlowProject.xml")),
-        "csv": make_result(os.path.join(directory, "result.csv")),
+        "csv": make_result(os.path.join(directory, "dut4 Pass_2026_12_01 17_07_528.csv")),
+        "iv": make_iv(os.path.join(directory, "SMA_IVCurve_AVDD2.csv")),
     }
 
 

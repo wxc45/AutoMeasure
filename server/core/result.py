@@ -17,25 +17,112 @@ DIRECTION_BY_TEST = {
     "SMA_DIODE": None,
 }
 
+# 结果文件：`dut8 Pass_2026_12_01 17_07_528.csv`
+RESULT_NAME_RE = re.compile(r"^(?P<seq>.+?)\s+(?P<status>Pass|Fail)_.*\.csv$", re.I)
+# IV 曲线文件：`SMA_IVCurve_D0P.csv`
+IV_NAME_RE = re.compile(r"^SMA_IVCurve(?:_(?P<pin>.+?))?\.csv$", re.I)
+
+
+def read_text(path):
+    """按常见编码读取文本（结果文件可能是 GBK）。"""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"文件不存在：{path}")
+    last = None
+    for enc in ("utf-8-sig", "utf-8", "gbk", "gb18030"):
+        try:
+            with open(path, "r", encoding=enc, newline="") as f:
+                return f.read()
+        except UnicodeDecodeError as e:
+            last = e
+    raise ValueError(f"文件编码无法识别：{path}") from last
+
+
+def sniff_csv(path):
+    """判断 csv 类型：result（测试结果）/ ivcurve（IV 扫描）/ unknown。
+
+    先看表头特征，再看文件名，二者都不可靠时返回 unknown。
+    """
+    name = os.path.basename(path)
+    info = {"kind": "unknown", "header": [], "seq": "", "status": "", "pin": "", "name": name}
+    m = IV_NAME_RE.match(name)
+    if m:
+        info["kind"] = "ivcurve"
+        info["pin"] = m.group("pin") or ""
+    m2 = RESULT_NAME_RE.match(name)
+    if m2:
+        info["seq"] = m2.group("seq")
+        info["status"] = m2.group("status").capitalize()
+
+    try:
+        text = read_text(path)
+    except Exception:
+        return info
+    first = text.splitlines()[0] if text else ""
+    header = [h.strip() for h in first.split(",")]
+    low = [h.lower() for h in header]
+    info["header"] = header
+    if "set_voltage" in low and any("ivcurve" in h for h in low):
+        info["kind"] = "ivcurve"
+    elif "args" in low and "value" in low:
+        info["kind"] = "result"
+    return info
+
+
+def read_iv_csv(path):
+    """读取单个 IV 扫描文件，返回一条序列。"""
+    info = sniff_csv(path)
+    text = read_text(path)
+    rows = list(csv.reader(text.splitlines()))
+    if not rows:
+        raise ValueError(f"IV 文件为空：{path}")
+    header = [h.strip().lower() for h in rows[0]]
+
+    def idx(*names):
+        for n in names:
+            for i, h in enumerate(header):
+                if h == n or h.startswith(n):
+                    return i
+        return None
+
+    i_v = idx("set_voltage", "voltage")
+    i_i = idx("ivcurve", "current")
+    if i_v is None or i_i is None:
+        raise ValueError(f"IV 文件缺少 set_voltage / IVCurve 列：{os.path.basename(path)}")
+
+    points = []
+    for r in rows[1:]:
+        if len(r) <= max(i_v, i_i):
+            continue
+        try:
+            v = float(r[i_v])
+            i = float(r[i_i])
+        except (ValueError, TypeError):
+            continue
+        points.append([v, i])
+
+    return {
+        "file": path,
+        "name": os.path.basename(path),
+        "pin": info.get("pin", ""),
+        "points": points,
+    }
+
 
 def read_result(path):
     if not os.path.exists(path):
         raise FileNotFoundError(f"结果文件不存在：{path}")
-    text = None
-    for enc in ("utf-8-sig", "utf-8", "gbk", "gb18030"):
-        try:
-            with open(path, "r", encoding=enc, newline="") as f:
-                text = f.read()
-            break
-        except UnicodeDecodeError:
-            continue
-    if text is None:
-        raise ValueError("结果文件编码无法识别（尝试 utf-8 / gbk 均失败）")
-
+    text = read_text(path)
     rows = list(csv.reader(text.splitlines()))
     if not rows:
         raise ValueError("结果文件为空")
     header = [h.strip() for h in rows[0]]
+    low = [h.lower() for h in header]
+    if "args" not in low or "value" not in low:
+        raise ValueError(
+            "这不是测试结果文件（缺少 args / value 列）。"
+            "结果文件通常是 `<Sequence> Pass_<时间戳>.csv`，"
+            f"当前文件表头为：{', '.join(header[:6])}"
+        )
 
     def col(*names):
         for n in names:

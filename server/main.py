@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import settings
-from .core import flow_gen, naming, report as report_mod, result as result_mod, xml_edit
+from .core import flow_gen, naming, report as report_mod, result as result_mod, tasks as tasks_mod, xml_edit
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -71,6 +71,7 @@ class GenReq(BaseModel):
     prefix: str = ""
     template_path: str = ""
     parts: list = ["dcr", "diode", "ivcurve", "os"]
+    opts: dict = {}
     write_json: bool = True
     write_csv: bool = True
     xml_path: str = ""
@@ -238,7 +239,7 @@ def generate(req: GenReq):
     template_rows = flow_gen.read_template(req.template_path) if req.template_path else None
     if req.template_path and not template_rows:
         logs.append(f"模板文件不可用（{req.template_path}），已回退为内置默认表头")
-    header, rows, stats = flow_gen.build_rows(ios, base, template_rows, req.parts)
+    header, rows, stats = flow_gen.build_rows(ios, base, template_rows, req.parts, req.opts)
     csv_text = flow_gen.render_csv(header, rows)
     if req.write_csv:
         with open(csv_path, "w", encoding="utf-8", newline="") as f:
@@ -300,7 +301,9 @@ def xml_apply(req: XmlApplyReq):
 
 @app.post("/api/result/list")
 def result_list(req: dict):
+    """列出目录里的 csv，按类型过滤（默认只返回测试结果文件）。"""
     directory = req.get("dir") or ""
+    kinds = req.get("kinds") or ["result"]
     if not directory or not os.path.isdir(directory):
         return {"files": [], "dir": directory}
     files = []
@@ -308,10 +311,87 @@ def result_list(req: dict):
         if not name.lower().endswith(".csv"):
             continue
         full = os.path.join(directory, name)
+        info = result_mod.sniff_csv(full)
+        if kinds and info["kind"] not in kinds:
+            continue
         st = os.stat(full)
-        files.append({"name": name, "path": full, "size": st.st_size, "mtime": int(st.st_mtime)})
+        files.append({
+            "name": name,
+            "path": full,
+            "size": st.st_size,
+            "mtime": int(st.st_mtime),
+            "kind": info["kind"],
+            "seq": info["seq"],
+            "status": info["status"],
+        })
     files.sort(key=lambda x: x["mtime"], reverse=True)
     return {"files": files, "dir": directory}
+
+
+class IvScanReq(BaseModel):
+    dirs: list = []
+    downsample: int = 0
+
+
+@app.post("/api/iv/scan")
+def iv_scan(req: IvScanReq):
+    """扫描若干目录，读取所有 SMA_IVCurve_<pin>.csv。"""
+    series, skipped = [], []
+    for d in req.dirs:
+        if not d or not os.path.isdir(d):
+            skipped.append({"dir": d, "error": "目录不存在"})
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.lower().endswith(".csv"):
+                continue
+            full = os.path.join(d, fn)
+            if result_mod.sniff_csv(full)["kind"] != "ivcurve":
+                continue
+            try:
+                s = result_mod.read_iv_csv(full)
+            except Exception as e:  # noqa: BLE001
+                skipped.append({"file": full, "error": str(e)})
+                continue
+            s["source_dir"] = d
+            series.append(s)
+    return {"series": series, "skipped": skipped, "count": len(series)}
+
+
+@app.post("/api/tasks/list")
+def tasks_list(req: dict):
+    try:
+        return tasks_mod.list_tasks(
+            req.get("xml_path") or "",
+            task_name=req.get("task_name") or "Running",
+            dest_dir=req.get("dest_dir") or "",
+            result_dir=req.get("result_dir") or "",
+        )
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/tasks/toggle")
+def tasks_toggle(req: dict):
+    try:
+        return xml_edit.set_enable(
+            req.get("xml_path") or "", req.get("key") or "",
+            enable=bool(req.get("enable")), backup_root=str(BACKUP_DIR),
+        )
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/tasks/delete")
+def tasks_delete(req: dict):
+    try:
+        return tasks_mod.delete_task(
+            req.get("xml_path") or "", req.get("key") or "",
+            dest_dir=req.get("dest_dir") or "",
+            result_dir=req.get("result_dir") or "",
+            with_files=bool(req.get("with_files")),
+        )
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/result/preview")

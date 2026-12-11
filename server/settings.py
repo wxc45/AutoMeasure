@@ -27,6 +27,19 @@ DEFAULTS = {
     "base_name": "",            # 任务基名，决定 GPIO_<base>.json / flow_GPIO_<base>.csv
     "xml_enable": False,        # 新建的 Sequence 是否 enable
     "xml_task_name": "Running", # 目标 Task 节点
+    "enable_dcr": True,
+    "enable_diode": True,
+    "enable_ivcurve": True,
+    "enable_os": True,
+    "dcr_range": "1Mohm",
+    "diode_curr": "1",
+    "os_range": "1Mohm",
+    "iv_min": -2000,
+    "iv_max": 2000,
+    "iv_step": 100,
+    # IV 曲线分析
+    "iv_dirs": [],
+    "iv_labels": {},
     # 回填
     "convert_unit": True,       # Ohm -> KΩ，mV -> V
     "text_value_mode": "keep",  # keep = 保留 open/short 文本；blank = 留空

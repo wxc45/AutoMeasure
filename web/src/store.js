@@ -15,7 +15,12 @@ export const S = reactive({
   files: [],
   preview: null,
   picker: { open: false },
-  toasts: []
+  toasts: [],
+  tasks: [],
+  tasksBusy: false,
+  ivSeries: [],
+  ivSkipped: [],
+  ivBusy: false
 })
 
 let toastSeq = 0
@@ -153,6 +158,15 @@ export async function generate() {
     toast('请先解析报表', '第二步确认 pin 与命名', 'err')
     return
   }
+  const parts = []
+  if (S.cfg.enable_dcr !== false) parts.push('dcr')
+  if (S.cfg.enable_diode !== false) parts.push('diode')
+  if (S.cfg.enable_ivcurve !== false) parts.push('ivcurve')
+  if (S.cfg.enable_os !== false) parts.push('os')
+  if (!parts.length) {
+    toast('至少启用一个测试项', '在“生成项”里勾选', 'err')
+    return
+  }
   S.genBusy = true
   try {
     const res = await req('/api/generate', {
@@ -167,6 +181,15 @@ export async function generate() {
       upper: S.cfg.json_upper,
       prefix: S.cfg.json_prefix,
       template_path: S.cfg.template_path,
+      parts,
+      opts: {
+        dcr_range: S.cfg.dcr_range,
+        diode_curr: S.cfg.diode_curr,
+        os_range: S.cfg.os_range,
+        iv_min: S.cfg.iv_min,
+        iv_max: S.cfg.iv_max,
+        iv_step: S.cfg.iv_step
+      },
       write_json: true,
       write_csv: true,
       xml_path: S.cfg.xml_path,
@@ -287,6 +310,112 @@ export async function applyResult() {
   } finally {
     S.fillBusy = false
   }
+}
+
+export async function loadTasks() {
+  if (!S.cfg.xml_path) {
+    S.tasks = []
+    return
+  }
+  S.tasksBusy = true
+  try {
+    const res = await req('/api/tasks/list', {
+      xml_path: S.cfg.xml_path,
+      task_name: S.cfg.xml_task_name || 'Running',
+      dest_dir: S.cfg.dest_dir,
+      result_dir: S.cfg.result_dir
+    })
+    S.tasks = (res.tasks || []).map((t) => ({ ...t, filesToTrash: true }))
+  } catch (e) {
+    S.tasks = []
+    toast('读取任务失败', e.message, 'err', 5000)
+  } finally {
+    S.tasksBusy = false
+  }
+}
+
+export async function toggleTask(task, enable) {
+  try {
+    await req('/api/tasks/toggle', {
+      xml_path: S.cfg.xml_path,
+      key: task.name || task.label,
+      enable
+    })
+    task.enable = enable
+    toast(enable ? '任务已启用' : '任务已停用', task.name, 'ok')
+  } catch (e) {
+    task.enable = !enable
+    toast('切换失败', e.message, 'err', 5000)
+  }
+}
+
+export async function removeTask(task, withFiles) {
+  const res = await req('/api/tasks/delete', {
+    xml_path: S.cfg.xml_path,
+    key: task.name || task.label,
+    dest_dir: S.cfg.dest_dir,
+    result_dir: S.cfg.result_dir,
+    with_files: withFiles
+  })
+  const trashed = res.files?.deleted || 0
+  const failed = res.files?.failed || []
+  toast(
+    '任务已删除',
+    withFiles ? `关联文件移入回收站 ${trashed} 个${failed.length ? `，失败 ${failed.length}` : ''}` : '仅从 XML 移除，文件保留',
+    failed.length ? 'err' : 'ok',
+    5000
+  )
+  await loadTasks()
+  return res
+}
+
+export async function scanIv() {
+  const dirs = (S.cfg.iv_dirs || []).filter(Boolean)
+  if (!dirs.length) {
+    toast('请先添加结果目录', 'IV 文件通常与结果 csv 同目录', 'err')
+    return
+  }
+  S.ivBusy = true
+  try {
+    const res = await req('/api/iv/scan', { dirs })
+    const labels = S.cfg.iv_labels || {}
+    S.ivSeries = (res.series || []).map((s, i) => ({
+      ...s,
+      id: s.file,
+      label: labels[s.file] || defaultIvLabel(s, res.series),
+      visible: true,
+      color: IV_PALETTE[i % IV_PALETTE.length]
+    }))
+    S.ivSkipped = res.skipped || []
+    toast('已读取 IV 数据', `${S.ivSeries.length} 条曲线`, 'ok')
+  } catch (e) {
+    S.ivSeries = []
+    toast('读取失败', e.message, 'err', 6000)
+  } finally {
+    S.ivBusy = false
+  }
+}
+
+const IV_PALETTE = [
+  '#2563eb', '#e8590c', '#0ca678', '#7c3aed', '#c2255c', '#f08c00',
+  '#0b7285', '#495057', '#5c940d', '#a61e4d', '#1864ab', '#862e9c'
+]
+
+function dirName(p) {
+  const parts = String(p || '').split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] || ''
+}
+
+function defaultIvLabel(s, all) {
+  const same = all.filter((x) => x.pin === s.pin)
+  return same.length > 1 ? `${s.pin || s.name} · ${dirName(s.source_dir)}` : s.pin || s.name
+}
+
+export function setIvLabel(s, label) {
+  s.label = label
+  const all = { ...(S.cfg.iv_labels || {}) }
+  all[s.file] = label
+  saveCfg({ iv_labels: all })
 }
 
 export async function openPath(path) {

@@ -2,4 +2,5 @@ fastapi>=0.110
 uvicorn>=0.27
 openpyxl>=3.1
 pydantic>=2.5
+send2trash>=1.8
 pywebview>=4.4; sys_platform != "emscripten"

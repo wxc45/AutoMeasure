@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import openpyxl
 
 from make_fixture import LABEL, make_all
-from server.core import flow_gen, naming, result as result_mod, report as report_mod, xml_edit
+from server.core import (
+    flow_gen, naming, result as result_mod, report as report_mod, tasks as tasks_mod, xml_edit,
+)
 
 PASS, FAIL = [], []
 
@@ -99,6 +101,61 @@ def main():
     check("写入 OL 文本", ws["F7"].value == "OL", ws["F7"].value)
     check("写入反向单元格", ws["I7"].value == 1.51, ws["I7"].value)
     check("报表已备份", bool(out2["backup"]) and os.path.exists(out2["backup"]))
+
+    print("[6] 结果文件与 IV 文件区分")
+    info_res = result_mod.sniff_csv(res_csv)
+    check("结果文件识别为 result", info_res["kind"] == "result", info_res["kind"])
+    check("解析出 Sequence 名", info_res["seq"] == "dut4", info_res["seq"])
+    check("解析出 Pass 状态", info_res["status"] == "Pass", info_res["status"])
+
+    iv_csv = files["iv"]
+    info_iv = result_mod.sniff_csv(iv_csv)
+    check("IV 文件识别为 ivcurve", info_iv["kind"] == "ivcurve", info_iv["kind"])
+    check("从文件名解析 pin", info_iv["pin"] == "AVDD2", info_iv["pin"])
+    s_iv = result_mod.read_iv_csv(iv_csv)
+    check("IV 点数 41", len(s_iv["points"]) == 41, len(s_iv["points"]))
+    try:
+        result_mod.read_result(iv_csv)
+        bad = False
+    except ValueError:
+        bad = True
+    check("把 IV 当结果读会明确报错", bad)
+
+    print("[7] 任务管理")
+    flow_gen.write_csv(os.path.join(tmp, "flow_GPIO_Demo_Base.csv"), header, rows)
+    with open(os.path.join(tmp, "GPIO_Demo_Base.json"), "w", encoding="utf-8") as f:
+        f.write("{}")
+    tl = tasks_mod.list_tasks(xml, dest_dir=tmp, result_dir=tmp)
+    by_name = {t["name"]: t for t in tl["tasks"]}
+    check("任务数量 3", len(tl["tasks"]) == 3, len(tl["tasks"]))
+    check("dut4 关联到命令文件", len(by_name["dut4"]["files"]) == 2, by_name["dut4"]["files"])
+    check("dut4 关联到结果文件", by_name["dut4"]["result_count"] == 1, by_name["dut4"]["result_count"])
+    check("dut1 无关联文件", not by_name["dut1"]["files"])
+
+    xml_edit.set_enable(xml, "dut4", True)
+    check("启用任务生效", 'dut4" label="' + LABEL + '" enable="true"' in xml_edit.read_text(xml))
+    xml_edit.set_enable(xml, "dut4", False)
+    check("停用任务生效", 'dut4" label="' + LABEL + '" enable="false"' in xml_edit.read_text(xml))
+    xml_edit.remove_sequence(xml, "dut1")
+    after2 = xml_edit.read_text(xml)
+    check("删除任务后 XML 干净", "dut1" not in after2 and "dut4" in after2)
+
+    print("[8] 生成项开关与参数")
+    h1, r1, st1 = flow_gen.build_rows(names, "B", parts=["dcr"])
+    t1 = flow_gen.render_csv(h1, r1)
+    check("只生成 DCR 段", "SMA_Diode" not in t1 and "SMA_IVCurve" not in t1)
+    check("DCR 段行数正确", st1.get("dcr") == 8, st1)
+
+    h2, r2, st2 = flow_gen.build_rows(
+        names, "B", parts=["ivcurve"],
+        opts={"iv_min": -500, "iv_max": 1500, "iv_step": 50},
+    )
+    t2 = flow_gen.render_csv(h2, r2)
+    check("IV 电压与步进生效", "MinVolt:-500;MaxVolt:1500;step:50" in t2)
+    check("只生成 IV 段", st2.get("ivcurve") == 12 and "dcr" not in st2, st2)
+
+    h3, r3, st3 = flow_gen.build_rows(names, "B", parts=["dcr"], opts={"dcr_range": "10kohm"})
+    check("DCR 量程生效", "Range:10kohm" in flow_gen.render_csv(h3, r3))
 
     print()
     print(f"通过 {len(PASS)} 项，失败 {len(FAIL)} 项")

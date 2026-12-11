@@ -161,6 +161,68 @@ def render_preview(text, p):
     }
 
 
+def _find_sequence_span(text, key):
+    """按 label 或 name 定位 Sequence，返回 (含前导缩进的起点, 结束位置)。"""
+    for m in SEQ_BLOCK.finditer(text):
+        attrs = SEQ_OPEN.match(m.group(0)).group(1)
+        if key in (_attr(attrs, "label").strip(), _attr(attrs, "name").strip()):
+            start = m.start()
+            nl = text.rfind("\n", 0, start)
+            if nl != -1 and text[nl + 1:start].strip() == "":
+                start = nl
+            return start, m.end()
+    return None
+
+
+def _backup(path, backup_root):
+    if not backup_root:
+        return None
+    os.makedirs(backup_root, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    dest = os.path.join(backup_root, f"{os.path.basename(path)}.{stamp}.bak")
+    shutil.copy2(path, dest)
+    return dest
+
+
+def set_enable(xml_path, key, enable=True, backup_root=None):
+    """切换某个 Sequence 的 enable 属性。"""
+    text = read_text(xml_path)
+    span = _find_sequence_span(text, key)
+    if not span:
+        raise ValueError(f"未找到任务：{key}")
+    start, end = span
+    block = text[start:end]
+    new_val = "true" if enable else "false"
+    head_end = block.find(">")
+    head = block[:head_end]
+    if re.search(r'\benable\s*=\s*"[^"]*"', head):
+        head = re.sub(r'\benable\s*=\s*"[^"]*"', f'enable="{new_val}"', head, count=1)
+    else:
+        head = head + f' enable="{new_val}"'
+    new_text = text[:start] + head + block[head_end:] + text[end:]
+    ET.fromstring(new_text.encode("utf-8"))
+    backup = _backup(xml_path, backup_root)
+    with open(xml_path, "w", encoding="utf-8", newline="") as f:
+        f.write(new_text)
+    return {"ok": True, "backup": backup, "key": key, "enable": enable}
+
+
+def remove_sequence(xml_path, key, backup_root=None):
+    """从 XML 中删除某个 Sequence（返回被删掉的那段文本）。"""
+    text = read_text(xml_path)
+    span = _find_sequence_span(text, key)
+    if not span:
+        raise ValueError(f"未找到任务：{key}")
+    start, end = span
+    removed = text[start:end]
+    new_text = text[:start] + text[end:]
+    ET.fromstring(new_text.encode("utf-8"))
+    backup = _backup(xml_path, backup_root)
+    with open(xml_path, "w", encoding="utf-8", newline="") as f:
+        f.write(new_text)
+    return {"ok": True, "backup": backup, "key": key, "removed": removed.strip()}
+
+
 def apply(xml_path, p, backup_root=None):
     text = read_text(xml_path)
     span = _find_task(text, p.get("task_name") or "Running")

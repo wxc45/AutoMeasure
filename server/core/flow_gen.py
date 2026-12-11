@@ -60,21 +60,36 @@ def read_template(template_file):
         return None
 
 
-def _dcr_rows(ios, start_id):
+DEFAULT_OPTS = {
+    "dcr_range": "1Mohm",
+    "diode_curr": "1",
+    "os_range": "1Mohm",
+    "iv_min": -2000,
+    "iv_max": 2000,
+    "iv_step": 100,
+}
+
+
+def _opt(opts, key):
+    v = (opts or {}).get(key)
+    return DEFAULT_OPTS[key] if v in (None, "") else v
+
+
+def _dcr_rows(ios, start_id, opts=None):
     rows = []
     row_id = start_id - 1
     for idx, io_name in enumerate(ios):
         row_id = start_id + idx
         rows.append([
             "SMA_DCR", row_id, "Normal", "TRUE", f"DCR_{io_name}",
-            ":Workflow.MeasureDCR", f"SMA_DCR;Net:{io_name};Range:1Mohm;Mode:FP",
+            ":Workflow.MeasureDCR", f"SMA_DCR;Net:{io_name};Range:{_opt(opts, 'dcr_range')};Mode:FP",
             "", "FALSE", "1", "", "", "", "Ohm", "60000", "", "", "",
         ])
     rows.append([])
     return rows, row_id + 1
 
 
-def _diode_rows(ios, start_id):
+def _diode_rows(ios, start_id, opts=None):
     rows = []
     for r in _RESET_FP:
         row = list(r)
@@ -85,7 +100,7 @@ def _diode_rows(ios, start_id):
         row_id = start_id + 3 + idx
         rows.append([
             "SMA_Diode", row_id, "Normal", "TRUE", f"{io_name}_Diode{idx + 1}",
-            ":Workflow.DiodeTest1", f"SMA_Diode;Net:{io_name};Curr:1;Mode:FP",
+            ":Workflow.DiodeTest1", f"SMA_Diode;Net:{io_name};Curr:{_opt(opts, 'diode_curr')};Mode:FP",
             "", "FALSE", "1", "", "", "", "mV", "60000", "", "", "setCurrent unit is mA",
         ])
     rows.append([])
@@ -99,14 +114,14 @@ def _diode_rows(ios, start_id):
         row_id = rp_start + 3 + idx
         rows.append([
             "SMA_Diode", row_id, "Normal", "TRUE", f"{io_name}_Diode{idx + 1}",
-            ":Workflow.DiodeTest1", f"SMA_Diode;Net:{io_name};Curr:1;Mode:RP",
+            ":Workflow.DiodeTest1", f"SMA_Diode;Net:{io_name};Curr:{_opt(opts, 'diode_curr')};Mode:RP",
             "", "FALSE", "1", "", "", "", "mV", "60000", "", "", "setCurrent unit is mA",
         ])
     rows.append([])
     return rows, row_id + 1
 
 
-def _ivcurve_rows(ios, start_id):
+def _ivcurve_rows(ios, start_id, opts=None):
     rows = []
     for r in _RESET_IV:
         row = list(r)
@@ -118,14 +133,15 @@ def _ivcurve_rows(ios, start_id):
         rows.append([
             "SMA_IVCurve", row_id, "Normal", "TRUE", f"{io_name}_IVCurve",
             ":Workflow.IVCurveAnalysisl",
-            f"SMA_IVCurve;Net:{io_name};MinVolt:-2000;MaxVolt:2000;step:100",
+            f"SMA_IVCurve;Net:{io_name};MinVolt:{_opt(opts, 'iv_min')};"
+            f"MaxVolt:{_opt(opts, 'iv_max')};step:{_opt(opts, 'iv_step')}",
             "", "FALSE", "1", "", "", "", "mA", "60000", "", "", "",
         ])
     rows.append([])
     return rows, row_id + 1
 
 
-def _os_rows(ios, start_id):
+def _os_rows(ios, start_id, opts=None):
     rows = []
     for r in _RESET_OS:
         row = list(r)
@@ -138,7 +154,7 @@ def _os_rows(ios, start_id):
             rows.append([
                 "SMA_OS", current_id, "Normal", "TRUE", f"{io1}_{io2}_OS",
                 ":Workflow.OpenShortTest",
-                f"SMA_OpenShortTest;Net1:{io1};Net2:{io2};Range:1Mohm",
+                f"SMA_OpenShortTest;Net1:{io1};Net2:{io2};Range:{_opt(opts, 'os_range')}",
                 "", "FALSE", "1", "", "", "", "Ohm", "60000", "", "", "",
             ])
             current_id += 1
@@ -155,7 +171,7 @@ def _final_reset(start_id):
     ], start_id + 1
 
 
-def build_rows(ios, base, template_rows=None, parts=None):
+def build_rows(ios, base, template_rows=None, parts=None, opts=None):
     """返回 (header, rows)。parts 可指定生成哪些段，默认全部。"""
     parts = parts or ["dcr", "diode", "ivcurve", "os"]
     if template_rows:
@@ -173,19 +189,19 @@ def build_rows(ios, base, template_rows=None, parts=None):
     current_id = 5
     stats = {}
     if "dcr" in parts and ios:
-        chunk, current_id = _dcr_rows(ios, current_id)
+        chunk, current_id = _dcr_rows(ios, current_id, opts)
         all_rows.extend(chunk)
         stats["dcr"] = len(chunk)
     if "diode" in parts and ios:
-        chunk, current_id = _diode_rows(ios, current_id)
+        chunk, current_id = _diode_rows(ios, current_id, opts)
         all_rows.extend(chunk)
         stats["diode"] = len(chunk)
     if "ivcurve" in parts and ios:
-        chunk, current_id = _ivcurve_rows(ios, current_id)
+        chunk, current_id = _ivcurve_rows(ios, current_id, opts)
         all_rows.extend(chunk)
         stats["ivcurve"] = len(chunk)
     if "os" in parts and ios:
-        chunk, current_id = _os_rows(ios, current_id)
+        chunk, current_id = _os_rows(ios, current_id, opts)
         all_rows.extend(chunk)
         stats["os"] = len(chunk)
 

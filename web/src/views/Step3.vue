@@ -15,6 +15,23 @@ const dest = computed(() => S.cfg.dest_dir || (S.cfg.report_path ? S.cfg.report_
 
 const xml = computed(() => S.gen?.xml || null)
 
+const enabledCount = computed(() =>
+  ['enable_dcr', 'enable_diode', 'enable_ivcurve', 'enable_os'].filter(
+    (k) => S.cfg[k] !== false
+  ).length
+)
+
+const argsPreview = computed(() => {
+  const c = S.cfg
+  const rows = [
+    ['DCR', `SMA_DCR;Net:<pin>;Range:${c.dcr_range || '1Mohm'};Mode:FP`],
+    ['Diode', `SMA_Diode;Net:<pin>;Curr:${c.diode_curr || '1'};Mode:FP / RP`],
+    ['IVCurve', `SMA_IVCurve;Net:<pin>;MinVolt:${c.iv_min};MaxVolt:${c.iv_max};step:${c.iv_step}`],
+    ['OpenShort', `SMA_OpenShortTest;Net1:<pinA>;Net2:<pinB>;Range:${c.os_range || '1Mohm'}`]
+  ]
+  return rows.map(([k, v]) => k.padEnd(10, ' ') + v).join('\n')
+})
+
 async function run() {
   await generate()
   tab.value = 'json'
@@ -74,6 +91,101 @@ function go(n) {
         <button class="btn ghost" @click="go(2)">上一步</button>
         <span class="hintline" v-if="!S.report">请先在第二步解析报表</span>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">生成项与参数</div>
+          <div class="card-desc">测试项可单独开关，测试条件按需调整；pin 的勾选在第二步</div>
+        </div>
+        <span class="chip">{{ enabledCount }} / 4 项</span>
+      </div>
+
+      <div class="seg" style="margin-bottom: 12px">
+        <button :class="{ on: S.cfg.enable_dcr !== false }" @click="saveCfg({ enable_dcr: S.cfg.enable_dcr === false })">
+          DCR
+        </button>
+        <button :class="{ on: S.cfg.enable_diode !== false }" @click="saveCfg({ enable_diode: S.cfg.enable_diode === false })">
+          Diode
+        </button>
+        <button :class="{ on: S.cfg.enable_ivcurve !== false }" @click="saveCfg({ enable_ivcurve: S.cfg.enable_ivcurve === false })">
+          IVCurve
+        </button>
+        <button :class="{ on: S.cfg.enable_os !== false }" @click="saveCfg({ enable_os: S.cfg.enable_os === false })">
+          Open-Short
+        </button>
+      </div>
+
+      <div class="grid2">
+        <div class="field">
+          <div class="fl">
+            <label>DCR 量程</label>
+            <span class="fh">Range</span>
+          </div>
+          <div class="fi">
+            <input class="mono-input" :value="S.cfg.dcr_range" placeholder="1Mohm"
+                   @input="saveCfg({ dcr_range: $event.target.value })" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="fl">
+            <label>Diode 电流</label>
+            <span class="fh">Curr，单位 mA</span>
+          </div>
+          <div class="fi">
+            <input class="mono-input" :value="S.cfg.diode_curr" placeholder="1"
+                   @input="saveCfg({ diode_curr: $event.target.value })" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="fl">
+            <label>OS 量程</label>
+            <span class="fh">Range</span>
+          </div>
+          <div class="fi">
+            <input class="mono-input" :value="S.cfg.os_range" placeholder="1Mohm"
+                   @input="saveCfg({ os_range: $event.target.value })" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="fl">
+            <label>IV 步进</label>
+            <span class="fh">step，mV</span>
+          </div>
+          <div class="fi">
+            <input type="number" step="10" style="width: 100px" :value="S.cfg.iv_step"
+                   @change="saveCfg({ iv_step: Number($event.target.value) || 0 })" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="fl">
+            <label>IV 起始电压</label>
+            <span class="fh">MinVolt，mV</span>
+          </div>
+          <div class="fi">
+            <input type="number" step="100" style="width: 110px" :value="S.cfg.iv_min"
+                   @change="saveCfg({ iv_min: Number($event.target.value) || 0 })" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="fl">
+            <label>IV 终止电压</label>
+            <span class="fh">MaxVolt，mV</span>
+          </div>
+          <div class="fi">
+            <input type="number" step="100" style="width: 110px" :value="S.cfg.iv_max"
+                   @change="saveCfg({ iv_max: Number($event.target.value) || 0 })" />
+          </div>
+        </div>
+      </div>
+
+      <div class="code" style="margin-top: 10px; max-height: 96px">{{ argsPreview }}</div>
     </div>
 
     <div v-if="S.gen" class="card">
