@@ -45,8 +45,9 @@ fi
 
 if ! git ls-remote --heads "$REMOTE" >/dev/null 2>&1; then
   echo
-  echo "远程仓库不存在或无权访问。请先在 GitHub 建一个空仓库："
-  echo "  https://github.com/new   →  仓库名 $REPO，Public，不要勾选任何初始化选项"
+  echo "远程仓库不存在或无权访问。请先在 GitHub 创建一个空仓库："
+  echo "  https://github.com/new?name=${REPO}"
+  echo "  仓库名 ${REPO} / Public / 不要勾选 README、.gitignore、License"
   echo "建好后重新执行本脚本即可。"
   exit 1
 fi
